@@ -1559,52 +1559,77 @@ def page_matches():
                                use_container_width=True)
 
     # ── Download full datasets ─────────────────────────────────────────────────
-    training_df_dl  = st.session_state.get("jobs_df")
-    live_df_dl      = st.session_state.get("live_jobs_df")
+    training_df_dl = st.session_state.get("jobs_df")
+    live_df_dl     = st.session_state.get("live_jobs_df")
 
     if training_df_dl is not None or live_df_dl is not None:
         with st.expander("⬇️ Download Full Datasets", expanded=False):
+            # Build the combined dataset once — same regardless of search/rank
+            parts = []
+            if training_df_dl is not None:
+                kg = training_df_dl.copy()
+                kg["dataset"] = "kaggle_training_corpus"
+                parts.append(kg)
+            if live_df_dl is not None:
+                js = live_df_dl.copy()
+                js["dataset"] = "jsearch_pool"
+                parts.append(js)
+
+            combined = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+            n_total   = len(combined)
+            n_kaggle  = len(training_df_dl) if training_df_dl is not None else 0
+            n_jsearch = len(live_df_dl)     if live_df_dl     is not None else 0
+
             st.caption(
-                "Download the raw datasets used in this session — "
-                "the training corpus and the full JSearch job pool."
+                f"**{n_total:,} total jobs** — "
+                f"{n_kaggle:,} from Kaggle training corpus (post-dedup) + "
+                f"{n_jsearch:,} from JSearch pool. "
+                f"This dataset is identical across all searches and ranking runs."
             )
-            dcol1, dcol2 = st.columns(2)
 
-            with dcol1:
-                if training_df_dl is not None:
-                    n = len(training_df_dl)
-                    try:
-                        train_csv = training_df_dl.to_csv(index=False).encode()
-                        st.download_button(
-                            f"📚 Training Corpus ({n:,} jobs)",
-                            train_csv,
-                            "jobpilot_training_corpus.csv",
-                            "text/csv",
-                            use_container_width=True,
-                            help="The Kaggle job corpus used to train the embedding model",
-                        )
-                    except Exception:
-                        st.caption("Training corpus not available for download.")
-                else:
-                    st.caption("Training corpus not loaded yet.")
+            try:
+                combined_csv = combined.to_csv(index=False).encode()
+                st.download_button(
+                    f"⬇️ Download All Data ({n_total:,} jobs)",
+                    combined_csv,
+                    "jobpilot_full_dataset.csv",
+                    "text/csv",
+                    use_container_width=True,
+                    help=(
+                        f"Combined CSV: {n_kaggle:,} Kaggle jobs (training corpus, post-dedup) "
+                        f"+ {n_jsearch:,} JSearch jobs (full match pool). "
+                        f"Includes a 'dataset' column indicating the source of each record."
+                    ),
+                )
+            except Exception as e:
+                st.error(f"Could not prepare download: {e}")
 
-            with dcol2:
-                if live_df_dl is not None:
-                    n = len(live_df_dl)
-                    try:
-                        live_csv = live_df_dl.to_csv(index=False).encode()
-                        st.download_button(
-                            f"🌐 JSearch Job Pool ({n:,} jobs)",
-                            live_csv,
-                            "jobpilot_jsearch_pool.csv",
-                            "text/csv",
-                            use_container_width=True,
-                            help="All jobs fetched from JSearch — the full match pool before ranking",
-                        )
-                    except Exception:
-                        st.caption("JSearch pool not available for download.")
-                else:
-                    st.caption("JSearch pool not loaded yet.")
+            # Individual downloads as secondary options
+            if parts:
+                st.caption("Or download separately:")
+                dcol1, dcol2 = st.columns(2)
+                with dcol1:
+                    if training_df_dl is not None:
+                        try:
+                            st.download_button(
+                                f"📚 Kaggle Corpus only ({n_kaggle:,})",
+                                training_df_dl.to_csv(index=False).encode(),
+                                "jobpilot_kaggle_corpus.csv", "text/csv",
+                                use_container_width=True,
+                            )
+                        except Exception:
+                            pass
+                with dcol2:
+                    if live_df_dl is not None:
+                        try:
+                            st.download_button(
+                                f"🌐 JSearch Pool only ({n_jsearch:,})",
+                                live_df_dl.to_csv(index=False).encode(),
+                                "jobpilot_jsearch_pool.csv", "text/csv",
+                                use_container_width=True,
+                            )
+                        except Exception:
+                            pass
 
     # ── Job cards ─────────────────────────────────────────────────────────────
     for job in filtered:
